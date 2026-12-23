@@ -5,7 +5,7 @@ description: Draft, schedule and review social media posts in the user's Hookpos
 
 # Hookpost
 
-Hookpost (https://hookpost.hookstep.in) is a hosted social media scheduler. The `hookpost` MCP server in this plugin acts on the user's own Hookpost workspace, identified by the API key they entered when they enabled the plugin.
+Hookpost (https://hookpost.hookstep.in) is a hosted social media scheduler. The `hookpost` MCP server in this plugin acts on the user's own Hookpost workspace, identified by the Hookpost account they signed in with (`/mcp` in Claude Code, then hookpost, then Authenticate).
 
 ## How to work
 
@@ -21,12 +21,13 @@ Hookpost (https://hookpost.hookstep.in) is a hosted social media scheduler. The 
 
 ## What the server cannot do
 
-- There is no delete tool, and no tool changes the text or date of an existing post. The user does those in the Hookpost app, or with the `hookpost` CLI (`hookpost delete <postId>`).
+- No tool changes the text or date of an existing post. The user does that in the Hookpost app.
+- `delete_post` deletes a post from Hookpost only after the user has confirmed. A post that is already published stays live on its network.
 - Networks that need a server address, typed credentials or the browser extension (for example Telegram, Lemmy, Nostr, WordPress) are connected in the Hookpost app; `create_channel_connect_link` says so when asked for one.
 - `update_post_settings` changes only the network settings of a post that has not gone out yet.
 
 ## When something fails
 
-- 401: the API key is missing, wrong or was rotated. Ask the user to copy a fresh key from Settings > Developers in Hookpost and update it in the plugin's settings.
+- 401 or "needs authentication": the sign-in is missing, expired or was revoked. Ask the user to open `/mcp` in Claude Code, choose hookpost and sign in again.
 - 402 or a message about the plan or free posts: the workspace has used its 3 free posts and needs the Hookpost plan, at https://hookpost.hookstep.in/pricing.
 - A post in ERROR state: the network refused it at publish time. The reason is shown on the post in the Hookpost calendar.

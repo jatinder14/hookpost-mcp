@@ -2,7 +2,7 @@
 
 Hookpost's MCP server is hosted. There is nothing to clone, build or run locally.
 
-1. Ask the user for their Hookpost workspace API key. They copy it from **Settings → Developers** in Hookpost (https://hookpost.hookstep.in). It needs the Hookpost plan; new workspaces get 3 free posts first, with no card needed. Never print the key back or commit it to a repository.
+1. Ask the user for their Hookpost workspace API key. They copy it from **Settings → Developers** in Hookpost (https://hookpost.hookstep.in). The key comes with the Hookpost plan. Without a plan, use a client that can sign in (OAuth) with `https://hookpost.hookstep.in/mcp-oauth-claude` for Claude and Claude Code, or `https://hookpost.hookstep.in/mcp-oauth` for others: that works on the 3 free posts a new workspace gets, no card needed. Never print the key back or commit it to a repository.
 2. Add this server to the MCP settings file (for Cline: `cline_mcp_settings.json`):
 
 ```json

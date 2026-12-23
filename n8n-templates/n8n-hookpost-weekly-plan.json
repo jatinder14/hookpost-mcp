@@ -1,0 +1,210 @@
+{
+  "name": "Hookpost: plan the week every Sunday",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Plan the week every Sunday\n\nOn Sunday at 18:00 this looks at the next seven days in your Hookpost calendar and puts a starter draft on every day that is still empty. Open each draft, write your own words and schedule it. A draft never goes out on its own.\n\n**Set up**\n1. In Hookpost open **Settings > Developers** and copy your API key. It comes with the Hookpost plan.\n2. Here, open any Hookpost node and create a **Header Auth** credential. Name: `Authorization`. Value: your API key on its own, without the word Bearer. Choose the same credential in the other Hookpost nodes.\n3. In **Fill the empty days**, change the first line to your channel, for example `'threads'`, and make the themes your own.\n4. If you are not in India, change the timezone in **Next seven days** and in the settings of this workflow.\n5. Press **Execute workflow** and look at your Hookpost calendar.\n\nRun it twice and nothing doubles: days that already have a post or a draft are left alone.\n\nHelp: https://hookpost.hookstep.in/integrations/n8n#templates",
+        "height": 520,
+        "width": 480,
+        "color": 5
+      },
+      "id": "read-me-first",
+      "name": "Read me first",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                0
+              ],
+              "triggerAtHour": 18
+            }
+          ]
+        }
+      },
+      "id": "sunday",
+      "name": "Every Sunday at 18:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Change this to your own timezone if you are not in India.\nconst TIMEZONE = 'Asia/Kolkata';\n\nconst start = DateTime.now().setZone(TIMEZONE).plus({ days: 1 }).startOf('day');\nreturn [{\n  json: {\n    timezone: TIMEZONE,\n    startDate: start.toUTC().toISO(),\n    endDate: start.plus({ days: 7 }).minus({ milliseconds: 1 }).toUTC().toISO(),\n  },\n}];\n"
+      },
+      "id": "next-week",
+      "name": "Next seven days",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://hookpost.hookstep.in/api/public/v1/posts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "startDate",
+              "value": "={{ $json.startDate }}"
+            },
+            {
+              "name": "endDate",
+              "value": "={{ $json.endDate }}"
+            }
+          ]
+        }
+      },
+      "id": "week-posts",
+      "name": "Get the posts of that week",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://hookpost.hookstep.in/api/public/v1/integrations",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "channels",
+      "name": "Get your Hookpost channels",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// The channel to plan for: its name in Hookpost, or its network.\nconst CHANNEL = 'linkedin';\n// The hour of the drafts, in your timezone.\nconst HOUR = 9;\n// One theme for each weekday, 1 is Monday. Delete a line to leave that day free.\nconst THEMES = {\n  1: 'What we are working on this week, and why.\\n\\n[Write one concrete thing here]',\n  2: 'A question a customer asked us, and the answer.\\n\\n[Question]\\n[Answer]',\n  3: 'How to do one thing in three steps.\\n\\n1.\\n2.\\n3.',\n  4: 'Something we got wrong, and what we changed.\\n\\n[What happened]\\n[What is different now]',\n  5: 'A look behind the work.\\n\\n[What a normal day looks like here]',\n};\n\nconst channels = $('Get your Hookpost channels').all().map((i) => i.json).filter((c) => c.id && !c.disabled);\n// The channel's name, its network (linkedin, x, threads ...) or its id.\nconst find = (wanted) => {\n  const w = String(wanted || '').trim().toLowerCase().replace(/^twitter$/, 'x');\n  if (!w) return { problem: 'no channel given' };\n  const exact = channels.filter((c) => c.id === String(wanted).trim() || c.name.toLowerCase() === w);\n  const hits = exact.length ? exact : channels.filter((c) => c.identifier === w);\n  if (!hits.length) return { problem: `no connected channel called \"${wanted}\"` };\n  if (hits.length > 1) return { problem: `more than one channel fits \"${wanted}\", use the exact channel name` };\n  return { channel: hits[0] };\n};\n// Hookpost takes the text as simple HTML, one <p> for each line.\nconst html = (text) =>\n  String(text).trim().split(/\\r?\\n/)\n    .map((line) => '<p>' + line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</p>')\n    .join('');\nconst body = (type, date, channel, text) => ({\n  type,\n  date,\n  shortLink: false,\n  tags: [],\n  posts: [{ integration: { id: channel.id }, value: [{ content: html(text), image: [] }] }],\n});\n\nconst { channel, problem } = find(CHANNEL);\nif (problem) throw new Error(`CHANNEL: ${problem}`);\n\nconst { timezone, startDate } = $('Next seven days').first().json;\nconst day = (iso) => DateTime.fromISO(iso, { zone: 'utc' }).setZone(timezone).toISODate();\nconst busy = new Set(\n  ($('Get the posts of that week').first().json.posts || [])\n    .filter((p) => p.integration && p.integration.id === channel.id)\n    .map((p) => day(p.publishDate))\n);\n\nconst out = [];\nfor (let i = 0; i < 7; i++) {\n  const at = DateTime.fromISO(startDate, { zone: 'utc' }).setZone(timezone).plus({ days: i }).set({ hour: HOUR });\n  const theme = THEMES[at.weekday];\n  if (!theme || busy.has(at.toISODate())) continue;\n  out.push({ json: { body: body('draft', at.toUTC().toISO(), channel, theme) } });\n}\nreturn out;\n"
+      },
+      "id": "fill-days",
+      "name": "Fill the empty days",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hookpost.hookstep.in/api/public/v1/posts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}"
+      },
+      "id": "save-drafts",
+      "name": "Save the drafts in Hookpost",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Every Sunday at 18:00": {
+      "main": [
+        [
+          {
+            "node": "Next seven days",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Next seven days": {
+      "main": [
+        [
+          {
+            "node": "Get the posts of that week",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the posts of that week": {
+      "main": [
+        [
+          {
+            "node": "Get your Hookpost channels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get your Hookpost channels": {
+      "main": [
+        [
+          {
+            "node": "Fill the empty days",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fill the empty days": {
+      "main": [
+        [
+          {
+            "node": "Save the drafts in Hookpost",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

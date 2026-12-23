@@ -9,7 +9,7 @@
     {
       "name": "hookpost",
       "source": "./plugins/hookpost",
-      "description": "Connects Claude Code to Hookpost's hosted MCP server, so Claude can list your channels, check each network's rules and save drafts or scheduled posts to your Hookpost calendar.",
+      "description": "Connects Claude Code to Hookpost's hosted MCP server, so Claude can list your channels, check each network's rules and save drafts or scheduled posts to your Hookpost calendar. Sign in with your Hookpost account, no API key. Includes a skill that turns your notes into a week of drafts.",
       "category": "productivity"
     }
   ]

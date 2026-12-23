@@ -1,0 +1,364 @@
+{
+  "name": "Hookpost: schedule posts from a spreadsheet",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Schedule posts from a spreadsheet\n\nEvery hour this reads the rows marked `ready` in a Google Sheet, schedules each one in Hookpost and writes `scheduled` back. If a row has a mistake, the reason goes into the status column instead.\n\n**Set up**\n1. In Hookpost open **Settings > Developers** and copy your API key. It comes with the Hookpost plan.\n2. Here, open any Hookpost node and create a **Header Auth** credential. Name: `Authorization`. Value: your API key on its own, without the word Bearer. Choose the same credential in the other Hookpost nodes.\n3. Make a Google Sheet with a tab called `Posts` and these columns in the first row: `date`, `time`, `channel`, `text`, `status`. Format date and time as plain text.\n4. Put the link of your sheet and your Google account into the three Google Sheets nodes.\n5. Fill in a row, for example `2027-01-05`, `09:30`, `linkedin`, your text, `ready`, and press **Execute workflow**.\n\nThe timezone is in the first line of **Check each row**. This template is for text posts: networks that need a picture, such as Instagram, are refused with a reason.\n\nHelp: https://hookpost.hookstep.in/integrations/n8n#templates",
+        "height": 560,
+        "width": 480,
+        "color": 5
+      },
+      "id": "read-me-first",
+      "name": "Read me first",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "id": "every-hour",
+      "name": "Every hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Posts"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "status",
+              "lookupValue": "ready"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ready-rows",
+      "name": "Get rows marked ready",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://hookpost.hookstep.in/api/public/v1/integrations",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "channels",
+      "name": "Get your Hookpost channels",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Change this to your own timezone if you are not in India.\nconst TIMEZONE = 'Asia/Kolkata';\n\nconst channels = $('Get your Hookpost channels').all().map((i) => i.json).filter((c) => c.id && !c.disabled);\n// The channel's name, its network (linkedin, x, threads ...) or its id.\nconst find = (wanted) => {\n  const w = String(wanted || '').trim().toLowerCase().replace(/^twitter$/, 'x');\n  if (!w) return { problem: 'no channel given' };\n  const exact = channels.filter((c) => c.id === String(wanted).trim() || c.name.toLowerCase() === w);\n  const hits = exact.length ? exact : channels.filter((c) => c.identifier === w);\n  if (!hits.length) return { problem: `no connected channel called \"${wanted}\"` };\n  if (hits.length > 1) return { problem: `more than one channel fits \"${wanted}\", use the exact channel name` };\n  return { channel: hits[0] };\n};\n// Hookpost takes the text as simple HTML, one <p> for each line.\nconst html = (text) =>\n  String(text).trim().split(/\\r?\\n/)\n    .map((line) => '<p>' + line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</p>')\n    .join('');\nconst body = (type, date, channel, text) => ({\n  type,\n  date,\n  shortLink: false,\n  tags: [],\n  posts: [{ integration: { id: channel.id }, value: [{ content: html(text), image: [] }] }],\n});\n\n// \"2027-01-05\" and \"09:30\" (also \"9:30 PM\") in your timezone.\nconst when = (date, time) => {\n  const d = String(date || '').trim().match(/^\\d{4}-\\d{2}-\\d{2}/);\n  if (!d) return { problem: 'write the date like 2027-01-05' };\n  const t = String(time || '').trim().match(/^(\\d{1,2}):(\\d{2})(?::\\d{2})?\\s*(am|pm)?$/i);\n  if (!t) return { problem: 'write the time like 09:30' };\n  let hour = Number(t[1]);\n  if (t[3]) hour = (hour % 12) + (t[3].toLowerCase() === 'pm' ? 12 : 0);\n  const at = DateTime.fromISO(`${d[0]}T${String(hour).padStart(2, '0')}:${t[2]}`, { zone: TIMEZONE });\n  if (!at.isValid) return { problem: 'this date or time does not exist' };\n  if (at.toMillis() < Date.now()) return { problem: 'this time is in the past' };\n  return { date: at.toUTC().toISO() };\n};\n\nreturn $('Get rows marked ready').all().map((item, index) => {\n  const row = item.json;\n  const { channel, problem: noChannel } = find(row.channel);\n  const { date, problem: noDate } = when(row.date, row.time);\n  const problem = !String(row.text || '').trim() ? 'the text is empty' : noChannel || noDate || '';\n  return {\n    json: {\n      row_number: row.row_number,\n      problem,\n      body: problem ? null : body('schedule', date, channel, row.text),\n    },\n    pairedItem: index,\n  };\n});\n"
+      },
+      "id": "check-rows",
+      "name": "Check each row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "no-problem",
+              "leftValue": "={{ $json.problem }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "row-is-fine",
+      "name": "Is the row fine?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hookpost.hookstep.in/api/public/v1/posts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}"
+      },
+      "id": "schedule-post",
+      "name": "Schedule in Hookpost",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        -100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Posts"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $('Check each row').item.json.row_number }}",
+            "status": "scheduled"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "readOnly": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "mark-scheduled",
+      "name": "Write scheduled",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1340,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Posts"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $('Check each row').item.json.row_number }}",
+            "status": "={{ 'problem: ' + ($json.problem || $json.error?.description || $json.error?.message || $json.error || 'Hookpost refused this post') }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "readOnly": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "mark-problem",
+      "name": "Write the problem",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1340,
+        80
+      ]
+    }
+  ],
+  "connections": {
+    "Every hour": {
+      "main": [
+        [
+          {
+            "node": "Get rows marked ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get rows marked ready": {
+      "main": [
+        [
+          {
+            "node": "Get your Hookpost channels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get your Hookpost channels": {
+      "main": [
+        [
+          {
+            "node": "Check each row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check each row": {
+      "main": [
+        [
+          {
+            "node": "Is the row fine?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is the row fine?": {
+      "main": [
+        [
+          {
+            "node": "Schedule in Hookpost",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Write the problem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule in Hookpost": {
+      "main": [
+        [
+          {
+            "node": "Write scheduled",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Write the problem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

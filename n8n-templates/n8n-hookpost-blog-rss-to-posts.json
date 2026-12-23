@@ -1,0 +1,192 @@
+{
+  "name": "Hookpost: share a new blog article from RSS",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Share a new blog article from RSS\n\nWhen your blog publishes an article, this writes a short post for each channel you name and saves it in Hookpost as a draft, in the next free slot.\n\n**Set up**\n1. In Hookpost open **Settings > Developers** and copy your API key. It comes with the Hookpost plan.\n2. Here, open any Hookpost node and create a **Header Auth** credential. Name: `Authorization`. Value: your API key on its own, without the word Bearer. Choose the same credential in the other Hookpost nodes.\n3. Put the address of your feed into **New article in the feed**.\n4. In **Write one post per channel**, change the first line to your channels, for example `['linkedin', 'threads']`.\n5. Press **Execute workflow**: it takes the newest article once, as a test. Then look at the draft in Hookpost.\n\nHappy with it? Change `'draft'` to `'schedule'` in the first lines of **Prepare the posts** and switch the workflow on.\n\nLinks are left out on X, because the Hookpost plan does not include links there.\n\nHelp: https://hookpost.hookstep.in/integrations/n8n#templates",
+        "height": 560,
+        "width": 480,
+        "color": 5
+      },
+      "id": "read-me-first",
+      "name": "Read me first",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyHour"
+            }
+          ]
+        },
+        "feedUrl": "https://example.com/blog/rss.xml"
+      },
+      "id": "rss",
+      "name": "New article in the feed",
+      "type": "n8n-nodes-base.rssFeedReadTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://hookpost.hookstep.in/api/public/v1/integrations",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "channels",
+      "name": "Get your Hookpost channels",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// The channels to post on: the channel's name in Hookpost, or its network.\nconst POST_ON = ['linkedin', 'x'];\n\nconst channels = $('Get your Hookpost channels').all().map((i) => i.json).filter((c) => c.id && !c.disabled);\n// The channel's name, its network (linkedin, x, threads ...) or its id.\nconst find = (wanted) => {\n  const w = String(wanted || '').trim().toLowerCase().replace(/^twitter$/, 'x');\n  if (!w) return { problem: 'no channel given' };\n  const exact = channels.filter((c) => c.id === String(wanted).trim() || c.name.toLowerCase() === w);\n  const hits = exact.length ? exact : channels.filter((c) => c.identifier === w);\n  if (!hits.length) return { problem: `no connected channel called \"${wanted}\"` };\n  if (hits.length > 1) return { problem: `more than one channel fits \"${wanted}\", use the exact channel name` };\n  return { channel: hits[0] };\n};\n\nconst words = (text, max) => {\n  const clean = String(text || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();\n  if (clean.length <= max) return clean;\n  return clean.slice(0, max - 1).replace(/\\s+\\S*$/, '') + '…';\n};\n\nconst out = [];\nfor (const item of $('New article in the feed').all()) {\n  const { title, link, contentSnippet } = item.json;\n  for (const wanted of POST_ON) {\n    const { channel, problem } = find(wanted);\n    if (problem) throw new Error(`POST_ON: ${problem}`);\n    // X: no link, because links on X are not included in the Hookpost plan.\n    const text =\n      channel.identifier === 'x'\n        ? `New on our blog: ${words(title, 200)}`\n        : [`New on our blog: ${words(title, 90)}`, words(contentSnippet, 120), link].filter(Boolean).join('\\n\\n');\n    out.push({ json: { channel: { id: channel.id }, text } });\n  }\n}\nreturn out;\n"
+      },
+      "id": "write-posts",
+      "name": "Write one post per channel",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://hookpost.hookstep.in/api/public/v1/find-slot/{{ $json.channel.id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "free-slot",
+      "name": "Find the next free slot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 'draft' keeps the post in your Hookpost calendar until you schedule it.\n// Change it to 'schedule' when you are happy with the texts.\nconst MODE = 'draft';\n\n// Hookpost takes the text as simple HTML, one <p> for each line.\nconst html = (text) =>\n  String(text).trim().split(/\\r?\\n/)\n    .map((line) => '<p>' + line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</p>')\n    .join('');\nconst body = (type, date, channel, text) => ({\n  type,\n  date,\n  shortLink: false,\n  tags: [],\n  posts: [{ integration: { id: channel.id }, value: [{ content: html(text), image: [] }] }],\n});\n\nconst taken = {};\nreturn $input.all().map((item, index) => {\n  const { channel, text } = $('Write one post per channel').all()[index].json;\n  // Two new articles at once get the same free slot, so the second goes a day later.\n  let at = DateTime.fromISO(item.json.date, { zone: 'utc' });\n  taken[channel.id] = taken[channel.id] || new Set();\n  while (taken[channel.id].has(at.toMillis())) at = at.plus({ days: 1 });\n  taken[channel.id].add(at.toMillis());\n  return { json: { body: body(MODE, at.toISO(), channel, text) }, pairedItem: index };\n});\n"
+      },
+      "id": "prepare-posts",
+      "name": "Prepare the posts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hookpost.hookstep.in/api/public/v1/posts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}"
+      },
+      "id": "save-post",
+      "name": "Save in Hookpost",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "New article in the feed": {
+      "main": [
+        [
+          {
+            "node": "Get your Hookpost channels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get your Hookpost channels": {
+      "main": [
+        [
+          {
+            "node": "Write one post per channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write one post per channel": {
+      "main": [
+        [
+          {
+            "node": "Find the next free slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find the next free slot": {
+      "main": [
+        [
+          {
+            "node": "Prepare the posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare the posts": {
+      "main": [
+        [
+          {
+            "node": "Save in Hookpost",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

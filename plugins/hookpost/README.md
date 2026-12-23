@@ -9,23 +9,27 @@
 /plugin install hookpost@hookpost
 ```
 
-Claude Code asks for your Hookpost API key when you enable the plugin. Copy it from **Settings → Developers** in Hookpost. The key is stored in your system's secure credential store, not in `settings.json`.
+Restart Claude Code, type `/mcp`, choose **hookpost** and **Authenticate**. Your browser opens Hookpost: sign in, or create your account, and press **Authorize**. There is no API key to copy.
 
-You need a Hookpost workspace on the Hookpost plan (new workspaces get 3 free posts first, no card needed) and at least one connected channel. Prices: https://hookpost.hookstep.in/pricing.
+A new workspace gets 3 free posts, no card needed, and drafts count. After that you need the Hookpost plan. Prices: https://hookpost.hookstep.in/pricing.
 
 ## What the plugin contains
 
-- `.mcp.json`: one remote MCP server, `https://hookpost.hookstep.in/api/mcp`, over Streamable HTTP, with your API key sent as an `Authorization: Bearer` header. Nothing runs on your machine.
+- `.mcp.json`: one remote MCP server, `https://hookpost.hookstep.in/mcp-oauth-claude`, over Streamable HTTP, with an OAuth sign-in. Claude Code keeps the sign-in. Nothing runs on your machine.
 - `skills/hookpost/SKILL.md`: instructions for Claude: list channels first, check each network's rules, save drafts unless you ask to schedule or publish, and confirm before anything goes out.
+- `skills/week-of-posts/SKILL.md`: turns your notes into one week of drafts, one a day for each network you choose. Ask "make a week of posts from notes.md", or type `/hookpost:week-of-posts`.
 
 ## What it sends, and where
 
-The plugin talks only to `hookpost.hookstep.in`. When Claude calls a Hookpost tool, the tool's arguments (post text, channel ids, dates, media URLs) are sent to Hookpost with your API key. Hookpost publishes posts to the social networks you connected in Hookpost. Network tokens stay on Hookpost's servers; Claude sees channel names and ids, never credentials.
+The plugin talks only to `hookpost.hookstep.in`. When Claude calls a Hookpost tool, the tool's arguments (post text, channel ids, dates, media URLs) are sent to Hookpost with your sign-in. Hookpost publishes posts to the social networks you connected in Hookpost. Network tokens stay on Hookpost's servers; Claude sees channel names and ids, never credentials.
 
-There is no delete tool, and no tool edits the text or date of an existing post. Do those in the Hookpost app.
+`delete_post` deletes a post after you confirm. No tool edits the text or date of an existing post: do that in the Hookpost app.
+
+Do you run Claude Code in scripts or CI, where nobody can sign in? Add the server with your API key instead (it comes with the Hookpost plan): https://hookpost.hookstep.in/mcp#claude-code.
 
 ## Example prompts
 
+- "Make a week of posts from notes.md for LinkedIn and Threads."
 - "List my Hookpost channels. Write a launch post for LinkedIn and a shorter one for Threads, check both against the network limits, and save them as drafts for tomorrow 9:00."
 - "List my Hookpost posts for the next 14 days and tell me which days have nothing scheduled on LinkedIn."
 

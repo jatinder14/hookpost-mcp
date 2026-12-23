@@ -9,6 +9,7 @@
 | [`.grok-plugin/plugin.json`](.grok-plugin/plugin.json) | Plugin manifest |
 | [`.mcp.json`](.mcp.json) | One remote MCP server, `https://hookpost.hookstep.in/mcp-oauth`, over Streamable HTTP with OAuth. Nothing runs on your machine |
 | [`skills/hookpost/SKILL.md`](skills/hookpost/SKILL.md) | How the agent should use the tools: check channels and network rules first, save drafts by default, confirm before scheduling or publishing |
+| [`skills/week-of-posts/SKILL.md`](skills/week-of-posts/SKILL.md) | Turns your notes into one week of drafts |
 
 No hooks, commands, agents or local scripts.
 
@@ -20,7 +21,7 @@ If your client cannot do OAuth, the same tools are available at `https://hookpos
 
 ## Requirements
 
-A Hookpost workspace on the Hookpost plan, with at least one connected channel. New workspaces get 3 free posts with no card needed; then the Hookpost plan is $7/month (₹699 in India): https://hookpost.hookstep.in/pricing.
+A Hookpost workspace with at least one connected channel. New workspaces get 3 free posts with no card needed; then the Hookpost plan is $7/month (₹699 in India): https://hookpost.hookstep.in/pricing.
 
 ## Network endpoints and credentials
 
@@ -28,7 +29,7 @@ The plugin talks only to `hookpost.hookstep.in`. When the agent calls a Hookpost
 
 ## Tools
 
-`list_channels`, `create_channel_connect_link`, `list_customer_groups`, `get_platform_post_rules`, `list_pinterest_boards`, `list_slack_channels`, `list_discord_channels`, `list_wordpress_post_options`, `create_post`, `list_posts`, `update_post_settings`, `upload_media_from_url`. There is no delete tool; deleting posts and changing the text or date of an existing post stay in the Hookpost app. See the [main README](../../README.md#tools) for details.
+`list_channels`, `create_channel_connect_link`, `list_customer_groups`, `get_platform_post_rules`, `list_pinterest_boards`, `list_slack_channels`, `list_discord_channels`, `list_wordpress_post_options`, `create_post`, `list_posts`, `update_post_settings`, `upload_media_from_url`. `delete_post` deletes a post after you confirm. Changing the text or date of an existing post stays in the Hookpost app. See the [main README](../../README.md#tools) for details.
 
 ## Privacy and support
 
