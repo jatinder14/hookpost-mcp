@@ -1,6 +1,6 @@
 {
   "name": "hookpost",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Hookpost CLI: let Claude Code, Cursor, Codex, OpenClaw or you schedule and publish social media posts from the terminal",
   "keywords": [
     "hookpost",

@@ -9,6 +9,10 @@ const CONFIG_DIR = join(homedir(), '.hookpost');
 const CONFIG_FILE = join(CONFIG_DIR, 'config.json');
 const DEFAULT_HOST = 'https://hookpost.hookstep.in/api';
 const MCP_URL = 'https://hookpost.hookstep.in/api/mcp';
+// These two sign in with the Hookpost account, no API key. /api/mcp has no
+// sign-in: ChatGPT set to OAuth on it never gets to the sign-in page.
+const CHATGPT_MCP_URL = 'https://hookpost.hookstep.in/mcp-oauth';
+const CLAUDE_MCP_URL = 'https://hookpost.hookstep.in/mcp-oauth-claude';
 const VERSION: string = require('../package.json').version;
 
 type Config = { apiKey?: string; host?: string };
@@ -243,7 +247,7 @@ ${c.bold('AI agents')}
 
 ${c.bold('post / schedule options')}
   --channel <id>            Channel(s); repeat it or pass a comma list
-  --at <ISO date>           When to publish, e.g. 2026-12-01T09:30:00Z
+  --at <ISO date>           When to publish, e.g. 2027-03-01T09:30:00Z
   --now                     Publish immediately
   --draft                   Save as a draft (nothing is published)
   --media <file|url>        Attach an image/video; repeat for several
@@ -260,7 +264,7 @@ ${c.bold('Examples')}
   hookpost channels --json
   hookpost connect linkedin
   hookpost post "Shipped dark mode today." --channel abc123 --draft
-  hookpost post "Launch day" --channel abc123,def456 --at 2026-12-01T09:30:00Z
+  hookpost post "Launch day" --channel abc123,def456 --at 2027-03-01T09:30:00Z
   hookpost post "1/ How we got here" --thread "2/ The details" --channel abc123
   hookpost post "New screenshot" --media ./shot.png --channel abc123
 
@@ -376,12 +380,16 @@ async function createPost(argv: string[], requireAt: boolean) {
 
   const type = argv.includes('--now') ? 'now' : argv.includes('--draft') ? 'draft' : 'schedule';
   let date = flag(argv, 'at');
-  if (requireAt && !date) throw new Error('schedule needs --at <ISO date>, e.g. 2026-12-01T09:30:00Z');
+  if (requireAt && !date) throw new Error('schedule needs --at <ISO date>, e.g. 2027-03-01T09:30:00Z');
   if (date && Number.isNaN(Date.parse(date))) throw new Error(`--at is not a date: ${date}`);
   if (date && !/[zZ]|[+-]\d\d:?\d\d$/.test(date)) {
     // A time with no zone would be read as UTC by the server; say so.
     say(c.dim(`--at has no time zone, so it is read as UTC: ${date}Z`));
     date = `${date}Z`;
+  }
+  if (type === 'schedule' && date && Date.parse(date) < Date.now() - 60_000) {
+    // The API takes a past time and publishes at once.
+    throw new Error(`--at is in the past: ${date}. Give a later time, or --now to publish straight away.`);
   }
   if (type === 'schedule' && !date) {
     // One post group carries one date, so the first channel's next free slot
@@ -443,7 +451,13 @@ async function createPost(argv: string[], requireAt: boolean) {
 
 const MCP_SETUP: Record<string, () => string> = {
   'claude-code': () =>
-    `claude mcp add --transport http hookpost ${MCP_URL} --header "Authorization: Bearer $HOOKPOST_API_KEY"`,
+    [
+      `claude mcp add --transport http hookpost ${CLAUDE_MCP_URL}`,
+      'claude mcp login hookpost',
+      '',
+      '# The second command signs in from your browser, no API key. In CI, use the key instead:',
+      `# claude mcp add --transport http hookpost ${MCP_URL} --header "Authorization: Bearer $HOOKPOST_API_KEY"`,
+    ].join('\n'),
   cursor: () =>
     JSON.stringify(
       { mcpServers: { hookpost: { url: MCP_URL, headers: { Authorization: 'Bearer YOUR_HOOKPOST_API_KEY' } } } },
@@ -455,7 +469,7 @@ const MCP_SETUP: Record<string, () => string> = {
   openclaw: () =>
     `npx clawhub@latest install hookpost\n# The skill drives this CLI: npm i -g hookpost && hookpost login`,
   chatgpt: () =>
-    `ChatGPT > Settings > Apps & Connectors > Create\n  URL: ${MCP_URL}\n  Authentication: OAuth (sign in to Hookpost when asked)`,
+    `ChatGPT > Plugins > + > Add custom MCP server\n  URL: ${CHATGPT_MCP_URL}\n  Authentication: OAuth (sign in to Hookpost when asked)`,
   json: () =>
     JSON.stringify(
       {
@@ -491,6 +505,7 @@ async function main() {
     const { apiKey, host } = await readConfig();
     if (!apiKey) {
       out({ signedIn: false }, () => say('Not signed in. Run `hookpost login`.'));
+      process.exitCode = 1;
       return;
     }
     await api('GET', '/is-connected');

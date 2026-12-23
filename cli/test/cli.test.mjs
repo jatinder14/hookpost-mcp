@@ -154,8 +154,22 @@ test('post with no --at uses the next free slot; schedule requires --at', async 
 });
 
 test('--at without a zone is sent as UTC', async () => {
-  await run(['schedule', 'Hi', '--channel', 'ch-x', '--at', '2026-12-01T09:30:00'], { env: signedIn });
-  assert.equal(last((q) => q.url.endsWith('/posts')).body.date, '2026-12-01T09:30:00Z');
+  await run(['schedule', 'Hi', '--channel', 'ch-x', '--at', '2099-12-01T09:30:00'], { env: signedIn });
+  assert.equal(last((q) => q.url.endsWith('/posts')).body.date, '2099-12-01T09:30:00Z');
+});
+
+test('--at in the past is refused and nothing is sent', async () => {
+  const before = requests.length;
+  const r = await run(['post', 'Hi', '--channel', 'ch-x', '--at', '2020-01-01T09:30:00Z'], { env: signedIn });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /in the past/);
+  assert.equal(requests.length, before);
+});
+
+test('whoami without a key says so and fails', async () => {
+  const r = await run(['whoami']);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /Not signed in/);
 });
 
 test('--media uploads a local file (multipart) and a URL, then attaches both', async () => {
@@ -178,7 +192,10 @@ test('preview, analytics and mcp', async () => {
   assert.match(a.stdout, /Impressions\s+12/);
   assert.match(last((q) => q.url.startsWith('/api/public/v1/analytics')).url, /date=30/);
   const m = await run(['mcp', 'claude-code']);
-  assert.match(m.stdout, /claude mcp add --transport http hookpost https:\/\/hookpost\.hookstep\.in\/api\/mcp/);
+  assert.match(m.stdout, /^claude mcp add --transport http hookpost https:\/\/hookpost\.hookstep\.in\/mcp-oauth-claude\nclaude mcp login hookpost\n/);
+  assert.match(m.stdout, /# claude mcp add .*\/api\/mcp --header/);
+  const g = await run(['mcp', 'chatgpt']);
+  assert.match(g.stdout, /URL: https:\/\/hookpost\.hookstep\.in\/mcp-oauth\n/);
 });
 
 test('settings for several channels at once is refused', async () => {

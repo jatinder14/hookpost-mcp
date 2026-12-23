@@ -117,7 +117,7 @@ mcp [client]              MCP setup for an agent
 | Option | What it does |
 |---|---|
 | `--channel <id>` | Channel to post to. Repeat it, or pass `a,b,c`, for several. |
-| `--at <ISO date>` | When to publish, e.g. `2026-12-01T09:30:00Z`. A time with no zone is read as UTC. |
+| `--at <ISO date>` | When to publish, e.g. `2027-03-01T09:30:00Z`. A time with no zone is read as UTC. |
 | `--now` | Publish straight away. |
 | `--draft` | Save a draft; nothing goes out. |
 | `--media <file\|url>` | Attach an image or video. Repeat for several. |
@@ -153,7 +153,7 @@ hookpost post "I let Claude run my social media for a week. 1/" \
   --thread "2/ It writes, I approve." --channel <x-id> --draft
 
 # One post to three channels at 9:30 UTC tomorrow
-hookpost schedule "Launch day" --channel <x>,<linkedin>,<bluesky> --at 2026-12-01T09:30:00Z
+hookpost schedule "Launch day" --channel <x>,<linkedin>,<bluesky> --at 2027-03-01T09:30:00Z
 
 # With an image
 hookpost post "New dashboard" --media ./shot.png --channel <id>
